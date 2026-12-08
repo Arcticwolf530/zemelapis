@@ -657,18 +657,21 @@ const calcDist = (pts) => {
 // Lentelės „zygiai“ stulpeliai: pavadinimas, koordinates, spalva, atstumas,
 // trukme, kilimas, laikas, tipas, user_id
 function mapZygisRow(item, authorEmail) {
+    const rawDuration = item.trukme ?? item.duration ?? 0;
+    const rawElevation = item.kilimas ?? item.elevationGain ?? item.elevationgain ?? item.elavationgain ?? 0;
+
     return {
         id: item.id,
-        name: item.pavadinimas || 'Maršrutas',
-        color: item.spalva || '#2563eb',
-        points: item.koordinates || [],
-        distance: Number(item.atstumas) || 0,
-        duration: Number(item.trukme) || 0,
-        elevationGain: Number(item.kilimas) || 0,
-        date: (item.laikas || '-').split('|')[0],
-        startedAt: (item.laikas || '').split('|')[1] || '',
-        endedAt: (item.laikas || '').split('|')[2] || '',
-        activity: item.tipas || getTypeMap()[item.id] || 'walk',
+        name: item.pavadinimas || item.title || 'Maršrutas',
+        color: item.spalva || item.color || '#2563eb',
+        points: item.koordinates || item.coordinates || [],
+        distance: Number(item.distance ?? item.atstumas) || 0,
+        duration: Number(rawDuration) || 0,
+        elevationGain: Number(rawElevation) || 0,
+        date: ((item.laikas || item.date) || '-').split('|')[0],
+        startedAt: ((item.laikas || item.date) || '').split('|')[1] || '',
+        endedAt: ((item.laikas || item.date) || '').split('|')[2] || '',
+        activity: item.tipas || item.activity || getTypeMap()[item.id] || 'walk',
         authorEmail: authorEmail || '',
         userId: item.user_id || null
     };
@@ -957,17 +960,13 @@ async function loadSocialHikes() {
     let data = null, error = null;
     // Krauname VISUS žygius (be SQL filtravimo) – „neq“ SQL nemato eilučių su tuščiu
     // user_id, todėl seni žygiai dings iš socialinės skilties. Filtruojame čia, kode.
+    // Autoriaus el. pašto („profiles“ lentelės) sąmoningai neprašome: jei tos lentelės
+    // ar ryšio (FK) dar nėra, PostgREST grąžintų 400 klaidą. Vietoje el. pašto
+    // rodomas „Kitas vartotojas“.
     ({ data, error } = await supabaseClient.from('zygiai')
-        .select('*, author:profiles(email)')
+        .select('*')
         .order('id', { ascending: false })
         .limit(100));
-    if (error && /profiles|relationship/i.test(error.message || '')) {
-        // Jei profilių lentelės/FK dar nėra – krauname be autoriaus vardo
-        ({ data, error } = await supabaseClient.from('zygiai')
-            .select('*')
-            .order('id', { ascending: false })
-            .limit(100));
-    }
     if (error) {
         console.error('Klaida kraunant socialinius žygius:', error.message);
         emptyBox.textContent = 'Nepavyko įkelti žygių: ' + (error.message || 'nežinoma klaida');
@@ -984,7 +983,7 @@ async function loadSocialHikes() {
     // Kitų žygiai pirmiausia; savieji – sąrašo gale su žyma „Jūs“,
     // kad skiltis visada rodytų, ką veikia vartotojai (ir būtų galima išbandyti su viena paskyra)
     socialLines = otherRows
-        .map(item => mapZygisRow(item, (item.author && item.author.email) || 'Kitas vartotojas'))
+        .map(item => mapZygisRow(item, 'Kitas vartotojas'))
         .concat(ownRows.map(item => mapZygisRow(item, 'Jūs')));
     if (allRows.length === 0) {
         emptyBox.textContent = 'Žygių nematyti. Jei žygiai tikrai išsaugoti, juos slepia duomenų bazės saugumas (RLS) – Supabase SQL Editor įvykdykite „supabase-social-policy.sql“ scenarijų.';
